@@ -74,6 +74,39 @@ export const recruiterDashboard = query({
   },
 });
 
+export const applicationReport = query({
+  args: { applicationId: v.id("applications") },
+  handler: async (ctx, args) => {
+    const ownerId = await requireUser(ctx);
+    const application = await ctx.db.get(args.applicationId);
+    if (!application) return null;
+    const job = await ctx.db.get(application.jobPostingId);
+    if (!job || job.ownerId !== ownerId) throw new Error("Application not found");
+    const [candidate, context, questions, answers, result, recordings] = await Promise.all([
+      application.candidateId ? ctx.db.get(application.candidateId) : null,
+      ctx.db.query("scrapedContexts").withIndex("by_application", (q) => q.eq("applicationId", application._id)).unique(),
+      ctx.db.query("questions").withIndex("by_application", (q) => q.eq("applicationId", application._id)).collect(),
+      ctx.db.query("answers").withIndex("by_application", (q) => q.eq("applicationId", application._id)).collect(),
+      ctx.db.query("results").withIndex("by_application", (q) => q.eq("applicationId", application._id)).unique(),
+      ctx.db.query("recordings").withIndex("by_application", (q) => q.eq("applicationId", application._id)).collect(),
+    ]);
+    return {
+      applicationId: application._id,
+      status: application.status,
+      error: application.error,
+      updatedAt: application.updatedAt,
+      createdAt: application.createdAt,
+      job: { title: job.title, description: job.description },
+      candidate,
+      intelligence: context?.data ?? null,
+      questions: questions.sort((a, b) => a.sequence - b.sequence).map((question) => question.data),
+      answers: answers.map((answer) => ({ questionId: answer.questionId, transcript: answer.transcript, evaluation: answer.evaluation, createdAt: answer.createdAt })),
+      result: result?.data ?? null,
+      recordings: await Promise.all(recordings.map(async (recording) => ({ type: recording.type, url: await ctx.storage.getUrl(recording.storageId), durationMs: recording.durationMs }))),
+    };
+  },
+});
+
 export const getByInvite = query({
   args: { inviteToken: v.string() },
   handler: async (ctx, args) => {
