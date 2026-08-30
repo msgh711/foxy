@@ -1,0 +1,55 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --background: #07090d;
+  --foreground: #e8ecf3;
+  --panel: #0e1219;
+  --panel-2: #131923;
+  --line: #1e2635;
+  --muted: #8b97ab;
+  --accent: #ff7a3d;
+}
+
+body {
+  color: var(--foreground);
+  background:
+    radial-gradient(1100px 620px at 12% -12%, #17202e 0%, transparent 60%),
+    radial-gradient(900px 520px at 96% 4%, #241a14 0%, transparent 55%),
+    var(--background);
+  min-height: 100vh;
+}
+
+@layer components {
+  .panel {
+    @apply rounded-xl border border-[var(--line)] bg-[var(--panel)];
+  }
+  .subtle {
+    @apply text-[var(--muted)];
+  }
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-40;
+  }
+  .btn-primary {
+    @apply btn bg-[var(--accent)] text-black hover:brightness-110;
+  }
+  .btn-ghost {
+    @apply btn border border-[var(--line)] bg-[var(--panel-2)] text-[var(--foreground)] hover:border-[var(--accent)];
+  }
+  .field {
+    @apply w-full rounded-lg border border-[var(--line)] bg-[var(--panel-2)] px-3 py-2 text-sm outline-none focus:border-[var(--accent)];
+  }
+  .label {
+    @apply mb-1.5 block text-xs font-medium uppercase tracking-wider text-[var(--muted)];
+  }
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-thumb {
+  background: #212a3a;
+  border-radius: 8px;
+}
