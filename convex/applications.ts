@@ -74,6 +74,39 @@ export const recruiterDashboard = query({
   },
 });
 
+export const applicationReport = query({
+  args: { applicationId: v.id("applications") },
+  handler: async (ctx, args) => {
+    const ownerId = await requireUser(ctx);
+    const application = await ctx.db.get(args.applicationId);
+    if (!application) return null;
+    const job = await ctx.db.get(application.jobPostingId);
+    if (!job || job.ownerId !== ownerId) throw new Error("Application not found");
+    const [candidate, context, questions, answers, result, recordings] = await Promise.all([
+      application.candidateId ? ctx.db.get(application.candidateId) : null,
+      ctx.db.query("scrapedContexts").withIndex("by_application", (q) => q.eq("applicationId", application._id)).order("desc").first(),
+      ctx.db.query("questions").withIndex("by_application", (q) => q.eq("applicationId", application._id)).collect(),
+      ctx.db.query("answers").withIndex("by_application", (q) => q.eq("applicationId", application._id)).collect(),
+      ctx.db.query("results").withIndex("by_application", (q) => q.eq("applicationId", application._id)).order("desc").first(),
+      ctx.db.query("recordings").withIndex("by_application", (q) => q.eq("applicationId", application._id)).collect(),
+    ]);
+    return {
+      applicationId: application._id,
+      status: application.status,
+      error: application.error,
+      updatedAt: application.updatedAt,
+      createdAt: application.createdAt,
+      job: { title: job.title, description: job.description },
+      candidate,
+      intelligence: context?.data ?? null,
+      questions: questions.sort((a, b) => a.sequence - b.sequence).map((question) => question.data),
+      answers: answers.map((answer) => ({ questionId: answer.questionId, transcript: answer.transcript, evaluation: answer.evaluation, createdAt: answer.createdAt })),
+      result: result?.data ?? null,
+      recordings: await Promise.all(recordings.map(async (recording) => ({ type: recording.type, url: await ctx.storage.getUrl(recording.storageId), durationMs: recording.durationMs }))),
+    };
+  },
+});
+
 export const getByInvite = query({
   args: { inviteToken: v.string() },
   handler: async (ctx, args) => {
@@ -114,6 +147,10 @@ export const getForAnalysis = internalQuery({
 export const storeAnalysis = internalMutation({
   args: { applicationId: v.id("applications"), intelligence: v.any(), questions: v.any() },
   handler: async (ctx, args) => {
+    const staleContexts = await ctx.db.query("scrapedContexts").withIndex("by_application", (q) => q.eq("applicationId", args.applicationId)).collect();
+    for (const stale of staleContexts) await ctx.db.delete(stale._id);
+    const staleQuestions = await ctx.db.query("questions").withIndex("by_application", (q) => q.eq("applicationId", args.applicationId)).collect();
+    for (const stale of staleQuestions) await ctx.db.delete(stale._id);
     await ctx.db.insert("scrapedContexts", { applicationId: args.applicationId, provider: args.intelligence.webEvidence.provider, data: args.intelligence, createdAt: Date.now() });
     for (const question of args.questions) await ctx.db.insert("questions", { applicationId: args.applicationId, sequence: question.sequence, data: question, createdAt: Date.now() });
     await ctx.db.patch(args.applicationId, { status: "ready", updatedAt: Date.now() });
@@ -130,7 +167,7 @@ export const getInterviewData = internalQuery({
   handler: async (ctx, args) => {
     const application = await ctx.db.get(args.applicationId);
     if (!application || application.inviteToken !== args.inviteToken) throw new Error("Invalid invitation");
-    const context = await ctx.db.query("scrapedContexts").withIndex("by_application", (q) => q.eq("applicationId", args.applicationId)).unique();
+    const context = await ctx.db.query("scrapedContexts").withIndex("by_application", (q) => q.eq("applicationId", args.applicationId)).order("desc").first();
     const questions = await ctx.db.query("questions").withIndex("by_application", (q) => q.eq("applicationId", args.applicationId)).collect();
     const answers = await ctx.db.query("answers").withIndex("by_application", (q) => q.eq("applicationId", args.applicationId)).collect();
     if (!context) throw new Error("Analysis is missing");
@@ -150,6 +187,8 @@ export const storeAnswer = internalMutation({
 export const storeResult = internalMutation({
   args: { applicationId: v.id("applications"), result: v.any() },
   handler: async (ctx, args) => {
+    const staleResults = await ctx.db.query("results").withIndex("by_application", (q) => q.eq("applicationId", args.applicationId)).collect();
+    for (const stale of staleResults) await ctx.db.delete(stale._id);
     await ctx.db.insert("results", { applicationId: args.applicationId, overallScore: args.result.overallScore, recommendation: args.result.recommendation, data: args.result, createdAt: Date.now() });
     await ctx.db.patch(args.applicationId, { status: "completed", updatedAt: Date.now() });
   },
